@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Gizli Hediye Arkadaşı</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#d9480f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Hediye Çekilişi">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="icon-192.png">
+<style>
+:root{--bg:#fff7ee;--card:#ffffff;--ink:#2b2118;--muted:#7a6a5c;--accent:#d9480f;--on:#ffffff;--line:#ecdfd1;--ok:#2b8a3e;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#1c1612;--card:#271f19;--ink:#f6ece2;--muted:#b8a899;--accent:#ff8a4c;--on:#1c1612;--line:#3b2f26;--ok:#69db7c}}
+:root[data-theme="dark"]{--bg:#1c1612;--card:#271f19;--ink:#f6ece2;--muted:#b8a899;--accent:#ff8a4c;--on:#1c1612;--line:#3b2f26;--ok:#69db7c}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:720px;margin:0 auto;padding:20px 16px 40px}
+h1{font-size:26px;margin:0 0 4px}
+h2{font-size:18px;margin:0 0 10px}
+p.sub{margin:0 0 18px;color:var(--muted)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin-bottom:16px}
+input[type=text]{flex:1;min-width:160px;padding:11px 12px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--ink);font:inherit}
+button{font:inherit;cursor:pointer;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:10px 16px}
+button:disabled{opacity:.45;cursor:not-allowed}
+button.primary{background:var(--accent);color:var(--on);border-color:var(--accent);font-weight:700}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.muted{color:var(--muted);font-size:14px}
+.err{color:#e03131;font-size:14px;min-height:20px;margin:6px 0}
+.note{color:var(--accent);font-size:14px;margin:6px 0}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.chip{display:inline-flex;align-items:center;gap:6px;background:var(--bg);border:1px solid var(--line);border-radius:99px;padding:4px 6px 4px 12px}
+.chip button{border:0;background:transparent;padding:2px 8px;font-size:18px;line-height:1;color:var(--muted)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.grid button{min-height:52px;text-align:left;display:flex;justify-content:space-between;gap:6px;align-items:center}
+.grid button.seen{opacity:.55}
+.tick{color:var(--ok);font-weight:700}
+.bar{height:8px;border-radius:99px;background:var(--line);overflow:hidden;margin:6px 0 14px}
+.bar i{display:block;height:100%;background:var(--accent)}
+.overlay{position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:20px;z-index:20}
+.modal{background:var(--card);border-radius:20px;padding:26px 22px;max-width:420px;width:100%;text-align:center}
+.big{font-size:34px;font-weight:800;color:var(--accent);margin:10px 0;word-break:break-word}
+table{width:100%;border-collapse:collapse}
+td,th{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left}
+.scroll{overflow-x:auto}
+</style>
+</head>
+<body>
+<main id="app"></main>
+<script>
+var KEY = "hediye-v2";
+var S = {names: [], assign: [], seen: []};
+var ui = {err: "", note: "", showList: false, confirmDraw: false, confirmClear: false};
+var app = document.getElementById("app");
+
+function load(){ try { var r = localStorage.getItem(KEY); if (r) S = JSON.parse(r); } catch (e) {} }
+function save(){ try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} }
+function hasDraw(){ return S.assign.length > 0 && S.assign.length === S.names.length; }
+
+function el(tag, props, kids){
+  var n = document.createElement(tag);
+  for (var k in (props || {})) {
+    if (k === "text") n.textContent = props[k];
+    else if (k === "class") n.className = props[k];
+    else if (k.slice(0, 2) === "on") n[k] = props[k];
+    else n.setAttribute(k, props[k]);
+  }
+  (kids || []).forEach(function(c){ if (c) n.appendChild(c); });
+  return n;
+}
+
+// Sattolo algoritması: kimse kendini çekmez; herkes bir kişiye verir, bir kişiden alır.
+function draw(n){
+  var p = []; for (var i = 0; i < n; i++) p.push(i);
+  for (var j = n - 1; j > 0; j--) {
+    var r = Math.floor(Math.random() * j);
+    var t = p[j]; p[j] = p[r]; p[r] = t;
+  }
+  return p;
+}
+
+function listChanged(){
+  if (hasDraw() || S.seen.length) ui.note = "Liste değişti, önceki çekiliş silindi. Çekilişi yeniden yapmalısın.";
+  S.assign = []; S.seen = []; ui.showList = false; ui.confirmDraw = false;
+}
+
+function addNames(text){
+  var parts = text.split(/[\n,;]+/).map(function(s){ return s.trim(); }).filter(Boolean);
+  if (!parts.length) { ui.err = "Bir isim yaz."; return render(); }
+  var low = S.names.map(function(s){ return s.toLocaleLowerCase("tr"); });
+  var added = 0, dup = "";
+  parts.forEach(function(p){
+    var l = p.toLocaleLowerCase("tr");
+    if (low.indexOf(l) >= 0) { dup = p; return; }
+    S.names.push(p); low.push(l); added++;
+  });
+  ui.err = dup ? "“" + dup + "” zaten listede. Ayırt etmek için soyadının ilk harfini ekleyebilirsin." : "";
+  if (added) { ui.note = ""; listChanged(); }
+  save(); render(true);
+}
+
+function removeName(i){ S.names.splice(i, 1); ui.err = ""; ui.note = ""; listChanged(); save(); render(); }
+
+function render(focus){
+  app.textContent = "";
+  var old = document.querySelector(".overlay"); if (old) old.remove();
+  var n = S.names.length;
+  app.appendChild(el("h1", {text: "🎁 Gizli Hediye Arkadaşı"}));
+  app.appendChild(el("p", {class: "sub", text: "Herkes bir arkadaşına hediye alacak, kimse kendini çekmeyecek."}));
+
+  // 1) Öğrenci ekleme bölümü (üstte)
+  var inp = el("input", {type: "text", id: "nm", placeholder: "Öğrenci adı yaz ve Ekle’ye bas", autocomplete: "off"});
+  inp.onkeydown = function(e){ if (e.key === "Enter") addNames(inp.value); };
+  var chips = el("div", {class: "chips"});
+  S.names.forEach(function(nm, i){
+    chips.appendChild(el("span", {class: "chip"}, [el("span", {text: nm}), el("button", {"aria-label": nm + " adını sil", text: "×", onclick: function(){ removeName(i); }})]));
+  });
+  var tools = el("div", {class: "row", style: "margin-top:12px"});
+  tools.appendChild(el("button", {text: "Örnek 24 isim ekle", onclick: function(){
+    var a = []; for (var i = 1; i <= 24; i++) a.push("Öğrenci " + i); addNames(a.join(","));
+  }}));
+  if (!ui.confirmClear) {
+    if (n) tools.appendChild(el("button", {text: "Listeyi temizle", onclick: function(){ ui.confirmClear = true; render(); }}));
+  } else {
+    tools.appendChild(el("span", {class: "muted", text: "Tüm liste silinecek. Emin misin?"}));
+    tools.appendChild(el("button", {class: "primary", text: "Evet, temizle", onclick: function(){
+      S = {names: [], assign: [], seen: []}; ui = {err: "", note: "", showList: false, confirmDraw: false, confirmClear: false}; save(); render();
+    }}));
+    tools.appendChild(el("button", {text: "Vazgeç", onclick: function(){ ui.confirmClear = false; render(); }}));
+  }
+  app.appendChild(el("div", {class: "card"}, [
+    el("h2", {text: "👩‍🎓 Öğrenciler (" + n + ")"}),
+    el("div", {class: "row"}, [inp, el("button", {class: "primary", text: "Ekle", onclick: function(){ addNames(inp.value); }})]),
+    el("div", {class: "muted", style: "margin-top:6px", text: "İsimleri virgülle ayırarak birden fazla da ekleyebilirsin."}),
+    el("div", {class: "err", text: ui.err}),
+    n ? chips : el("div", {class: "muted", text: "Henüz öğrenci eklenmedi."}),
+    tools
+  ]));
+  if (focus) inp.focus();
+
+  // 2) Çekiliş bölümü
+  var card = el("div", {class: "card"}, [el("h2", {text: "🎲 Çekiliş"})]);
+  if (ui.note) card.appendChild(el("div", {class: "note", text: ui.note}));
+  if (!hasDraw()) {
+    card.appendChild(el("p", {class: "muted", text: n < 3 ? "Çekiliş için en az 3 öğrenci eklemelisin." : "Liste hazırsa çekilişi başlat."}));
+    var b = el("button", {class: "primary", text: "Çekilişi yap", onclick: function(){
+      S.assign = draw(S.names.length); S.seen = []; ui.note = ""; save(); render();
+    }});
+    if (n < 3) b.disabled = true;
+    card.appendChild(b);
+    app.appendChild(card);
+    return;
+  }
+  var d = S.seen.length;
+  card.appendChild(el("p", {class: "muted", text: "Her öğrenci sırayla gelip kendi adına dokunsun, arkadaşını görsün ve ekranı kapatsın."}));
+  card.appendChild(el("div", {class: "muted", text: d + " / " + n + " öğrenci baktı"}));
+  card.appendChild(el("div", {class: "bar"}, [el("i", {style: "width:" + Math.round(d / n * 100) + "%"})]));
+  var grid = el("div", {class: "grid"});
+  S.names.forEach(function(nm, i){
+    var seen = S.seen.indexOf(i) >= 0;
+    grid.appendChild(el("button", {class: seen ? "seen" : "", onclick: function(){ openCard(i); }}, [
+      el("span", {text: nm}), seen ? el("span", {class: "tick", text: "✓"}) : null
+    ]));
+  });
+  card.appendChild(grid);
+  app.appendChild(card);
+
+  // 3) Öğretmen bölümü
+  var t = el("div", {class: "card"}, [el("h2", {text: "Öğretmen bölümü"})]);
+  if (!ui.showList) {
+    t.appendChild(el("p", {class: "muted", text: "Tam listeyi sadece sen görmelisin. Öğrenciler yanındayken açma."}));
+    t.appendChild(el("button", {text: "Tam listeyi göster", onclick: function(){ ui.showList = true; render(); }}));
+  } else {
+    var tb = el("table", {}, [el("tr", {}, [el("th", {text: "Hediye veren"}), el("th", {text: "Hediye alan"})])]);
+    S.names.forEach(function(nm, i){ tb.appendChild(el("tr", {}, [el("td", {text: nm}), el("td", {text: S.names[S.assign[i]]})])); });
+    t.appendChild(el("div", {class: "scroll"}, [tb]));
+    t.appendChild(el("p", {}, [el("button", {text: "Listeyi gizle", onclick: function(){ ui.showList = false; render(); }})]));
+  }
+  var rs = el("div", {class: "row", style: "margin-top:12px"});
+  if (!ui.confirmDraw) {
+    rs.appendChild(el("button", {text: "Çekilişi yenile", onclick: function(){ ui.confirmDraw = true; render(); }}));
+  } else {
+    rs.appendChild(el("span", {class: "muted", text: "Mevcut çekiliş silinip yenisi yapılacak. Emin misin?"}));
+    rs.appendChild(el("button", {class: "primary", text: "Evet, yenile", onclick: function(){
+      S.assign = draw(S.names.length); S.seen = []; ui.confirmDraw = false; ui.showList = false; save(); render();
+    }}));
+    rs.appendChild(el("button", {text: "Vazgeç", onclick: function(){ ui.confirmDraw = false; render(); }}));
+  }
+  t.appendChild(rs);
+  app.appendChild(t);
+}
+
+function openCard(i){
+  var ov = el("div", {class: "overlay", role: "dialog", "aria-modal": "true"});
+  ov.appendChild(el("div", {class: "modal"}, [
+    el("div", {class: "muted", text: "Merhaba, " + S.names[i] + "!"}),
+    el("div", {text: "Hediye vereceğin arkadaşın:"}),
+    el("div", {class: "big", text: S.names[S.assign[i]]}),
+    el("div", {class: "muted", text: "🤫 Bu bir sır! Kimseye söyleme ve ekranı kimseye gösterme."}),
+    el("p", {}, [el("button", {class: "primary", text: "Tamam, gizle", onclick: function(){
+      if (S.seen.indexOf(i) < 0) S.seen.push(i);
+      save(); render();
+    }})])
+  ]));
+  document.body.appendChild(ov);
+}
+
+if ("serviceWorker" in navigator) { try { navigator.serviceWorker.register("sw.js").catch(function(){}); } catch (e) {} }
+load();
+if (!S.names || !S.assign || !S.seen) S = {names: [], assign: [], seen: []};
+render();
+</script>
+</body>
+</html>
